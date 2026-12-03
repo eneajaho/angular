@@ -27,6 +27,11 @@ export function createAndRenderEmbeddedLView<T>(
     injector?: Injector;
     embeddedViewInjector?: Injector;
     dehydratedView?: DehydratedContainerView | null;
+    /**
+     * EXPERIMENTAL: create a granular view (not `CheckAlways`, own reactive consumer).
+     * See `GRANULAR_VIEW_REFRESH`.
+     */
+    granular?: boolean;
   },
 ): LView<T> {
   const prevConsumer = setActiveConsumer(null);
@@ -39,7 +44,7 @@ export function createAndRenderEmbeddedLView<T>(
       declarationLView,
       embeddedTView,
       context,
-      LViewFlags.CheckAlways,
+      options?.granular ? (0 as LViewFlags) : LViewFlags.CheckAlways,
       null,
       templateTNode,
       null,

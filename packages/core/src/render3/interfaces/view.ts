@@ -407,6 +407,12 @@ export interface LViewEnvironment {
 
   /** Locale that should be used in i18n instructions. */
   locale: string;
+
+  /**
+   * EXPERIMENTAL: whether built-in control flow creates granular embedded views in `OnPush`
+   * components. See `GRANULAR_VIEW_REFRESH`.
+   */
+  granularViewRefresh?: boolean;
 }
 
 /** Flags associated with an LView (saved in LView[FLAGS]) */

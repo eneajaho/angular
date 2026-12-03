@@ -8,7 +8,14 @@
 
 import {REACTIVE_NODE, ReactiveNode} from '../../primitives/signals';
 
-import {LView, REACTIVE_TEMPLATE_CONSUMER, TVIEW, TView, TViewType} from './interfaces/view';
+import {
+  FLAGS,
+  LView,
+  LViewFlags,
+  REACTIVE_TEMPLATE_CONSUMER,
+  TVIEW,
+  TViewType,
+} from './interfaces/view';
 import {getLViewParent, markAncestorsForTraversal, markViewForRefresh} from './util/view_utils';
 
 let freeConsumers: ReactiveNode[] = [];
@@ -76,7 +83,7 @@ export const TEMPORARY_CONSUMER_NODE: ReactiveNode = {
   kind: 'template',
   consumerMarkedDirty: (node: ReactiveLViewConsumer) => {
     let parent = getLViewParent(node.lView!);
-    while (parent && !viewShouldHaveReactiveConsumer(parent[TVIEW])) {
+    while (parent && !viewShouldHaveReactiveConsumer(parent)) {
       parent = getLViewParent(parent);
     }
     if (!parent) {
@@ -106,8 +113,10 @@ export const TEMPORARY_CONSUMER_NODE: ReactiveNode = {
  * a new type "SignalEmbeddedView" and the condition here wouldn't even need updating in order to
  * get granular per-view change detection for signal components.
  */
-export function viewShouldHaveReactiveConsumer(tView: TView) {
-  return tView.type !== TViewType.Embedded;
+export function viewShouldHaveReactiveConsumer(lView: LView) {
+  // Embedded views share the consumer of their component, except granular views (created by
+  // built-in control flow when `GRANULAR_VIEW_REFRESH` is on), which are not `CheckAlways`.
+  return lView[TVIEW].type !== TViewType.Embedded || !(lView[FLAGS] & LViewFlags.CheckAlways);
 }
 
 export function isReactiveLViewConsumer(node: ReactiveNode): node is ReactiveLViewConsumer {

@@ -7,6 +7,11 @@
  */
 
 import {
+  isGranularContainer,
+  recordGranularViewForTraversal,
+  takeGranularViewsToTraverse,
+} from '../granular_view_registry';
+import {
   consumerAfterComputation,
   consumerBeforeComputation,
   consumerDestroy,
@@ -212,7 +217,7 @@ export function refreshView<T>(
   let prevConsumer: ReactiveNode | null = null;
   let currentConsumer: ReactiveLViewConsumer | null = null;
   if (!isInCheckNoChangesPass) {
-    if (viewShouldHaveReactiveConsumer(tView)) {
+    if (viewShouldHaveReactiveConsumer(lView)) {
       currentConsumer = getOrBorrowReactiveLViewConsumer(lView);
       prevConsumer = consumerBeforeComputation(currentConsumer);
     } else if (getActiveConsumer() === null) {
@@ -444,6 +449,32 @@ function detectChangesInEmbeddedViews(lView: LView, mode: ChangeDetectionMode) {
     lContainer !== null;
     lContainer = getNextLContainer(lContainer)
   ) {
+    // EXPERIMENTAL: in targeted mode, containers of granular views only visit the views that were
+    // marked for traversal. Global mode visits all views (granular views may be `Dirty`), and
+    // drops the recorded list so it does not grow.
+    if (isGranularContainer(lContainer)) {
+      const recorded = takeGranularViewsToTraverse(lContainer);
+      if (mode === ChangeDetectionMode.Targeted) {
+        if (recorded !== undefined) {
+          let i = 0;
+          try {
+            for (; i < recorded.length; i++) {
+              const embeddedLView = recorded[i];
+              if (embeddedLView[PARENT] === lContainer) {
+                detectChangesInViewIfAttached(embeddedLView, mode);
+              }
+            }
+          } finally {
+            // If a refresh threw, keep the views that were not visited for the next traversal
+            // (their consumers stay dirty and would not record them again).
+            for (; i < recorded.length; i++) {
+              recordGranularViewForTraversal(recorded[i]);
+            }
+          }
+        }
+        continue;
+      }
+    }
     for (let i = CONTAINER_HEADER_OFFSET; i < lContainer.length; i++) {
       const embeddedLView = lContainer[i];
       detectChangesInViewIfAttached(embeddedLView, mode);
@@ -518,10 +549,31 @@ function detectChangesInViewIfAttached(lView: LView, mode: ChangeDetectionMode) 
  * view HasChildViewsToRefresh flag is set.
  */
 function detectChangesInView(lView: LView, mode: ChangeDetectionMode) {
-  const isInCheckNoChangesPass = ngDevMode && isInCheckNoChangesMode();
-  const tView = lView[TVIEW];
   const flags = lView[FLAGS];
   const consumer = lView[REACTIVE_TEMPLATE_CONSUMER];
+
+  // Fast exit for views with nothing to refresh or traverse. This is what most siblings look like
+  // during a targeted traversal (and granular views during a global one), so it keeps visiting
+  // N clean views cheap. It is equivalent to running the checks below: none of them would refresh
+  // the view, the flag/consumer resets would be no-ops and `HasChildViewsToRefresh` is not set.
+  if (
+    !(
+      flags &
+      (mode === ChangeDetectionMode.Global
+        ? LViewFlags.CheckAlways |
+          LViewFlags.Dirty |
+          LViewFlags.RefreshView |
+          LViewFlags.HasChildViewsToRefresh
+        : LViewFlags.RefreshView | LViewFlags.HasChildViewsToRefresh)
+    ) &&
+    !consumer?.dirty &&
+    !(ngDevMode && isExhaustiveCheckNoChanges())
+  ) {
+    return;
+  }
+
+  const isInCheckNoChangesPass = ngDevMode && isInCheckNoChangesMode();
+  const tView = lView[TVIEW];
 
   // Refresh CheckAlways views in Global mode.
   let shouldRefreshView: boolean = !!(

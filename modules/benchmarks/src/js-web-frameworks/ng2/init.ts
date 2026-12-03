@@ -16,11 +16,15 @@ function _random(max: number) {
   return Math.round(Math.random() * 1000) % max;
 }
 
+// Ids keep increasing across calls (as in the original js-framework-benchmark), so creating rows
+// again replaces them instead of updating the labels of rows with the same ids.
+let nextId = 1;
+
 function buildData(count: number): Array<RowData> {
   const data: Array<RowData> = [];
   for (let i = 0; i < count; i++) {
     data.push({
-      id: i,
+      id: nextId++,
       label:
         ADJECTIVES[_random(ADJECTIVES.length)] +
         ' ' +
