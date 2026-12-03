@@ -6,7 +6,11 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
-import {isGranularContainer, takeGranularViewsToTraverse} from '../granular_view_registry';
+import {
+  isGranularContainer,
+  recordGranularViewForTraversal,
+  takeGranularViewsToTraverse,
+} from '../granular_view_registry';
 import {
   consumerAfterComputation,
   consumerBeforeComputation,
@@ -452,10 +456,19 @@ function detectChangesInEmbeddedViews(lView: LView, mode: ChangeDetectionMode) {
       const recorded = takeGranularViewsToTraverse(lContainer);
       if (mode === ChangeDetectionMode.Targeted) {
         if (recorded !== undefined) {
-          for (let i = 0; i < recorded.length; i++) {
-            const embeddedLView = recorded[i];
-            if (embeddedLView[PARENT] === lContainer) {
-              detectChangesInViewIfAttached(embeddedLView, mode);
+          let i = 0;
+          try {
+            for (; i < recorded.length; i++) {
+              const embeddedLView = recorded[i];
+              if (embeddedLView[PARENT] === lContainer) {
+                detectChangesInViewIfAttached(embeddedLView, mode);
+              }
+            }
+          } finally {
+            // If a refresh threw, keep the views that were not visited for the next traversal
+            // (their consumers stay dirty and would not record them again).
+            for (; i < recorded.length; i++) {
+              recordGranularViewForTraversal(recorded[i]);
             }
           }
         }

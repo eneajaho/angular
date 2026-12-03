@@ -248,12 +248,6 @@ export function ɵɵconditional<T>(matchingTemplateIndex: number, contextValue?:
 }
 
 export class RepeaterContext<T> {
-  /**
-   * Whether the row template ever read `$count` (directly or through `$first`, `$last`, etc.).
-   * Granular rows that read it must be refreshed when the collection size changes.
-   */
-  readsCount = false;
-
   constructor(
     private lContainer: LContainer,
     public $implicit: T,
@@ -261,8 +255,21 @@ export class RepeaterContext<T> {
   ) {}
 
   get $count(): number {
-    this.readsCount = true;
     return this.lContainer.length - CONTAINER_HEADER_OFFSET;
+  }
+}
+
+/**
+ * EXPERIMENTAL: context of granular `@for` rows (see `GRANULAR_VIEW_REFRESH`). Remembers whether the
+ * row ever read `$count` (directly or through `$first`, `$last`, ...), because granular rows that
+ * read it must be refreshed when the collection size changes.
+ */
+class GranularRepeaterContext<T> extends RepeaterContext<T> {
+  readsCount = false;
+
+  override get $count(): number {
+    this.readsCount = true;
+    return super.$count;
   }
 }
 
@@ -482,7 +489,9 @@ class LiveCollectionLContainerImpl extends LiveCollection<
     const embeddedLView = createAndRenderEmbeddedLView(
       this.hostLView,
       this.templateTNode,
-      new RepeaterContext(this.lContainer, value, index),
+      this.granular
+        ? new GranularRepeaterContext(this.lContainer, value, index)
+        : new RepeaterContext(this.lContainer, value, index),
       {dehydratedView, granular: this.granular},
     );
     ngDevMode && this.operationsCounter?.recordCreate();
@@ -529,7 +538,7 @@ class LiveCollectionLContainerImpl extends LiveCollection<
     if (this.granular && length !== this.previousLength) {
       for (let i = 0; i < length; i++) {
         const lView = this.getLView(i);
-        if (lView[CONTEXT].readsCount) {
+        if ((lView[CONTEXT] as GranularRepeaterContext<unknown>).readsCount) {
           markGranularViewForContextRefresh(lView);
         }
       }

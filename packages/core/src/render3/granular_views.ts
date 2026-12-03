@@ -11,7 +11,7 @@ import {EnvironmentProviders} from '../di/interface/provider';
 import {makeEnvironmentProviders} from '../di/provider_collection';
 import {CONTAINER_HEADER_OFFSET} from './interfaces/container';
 import {DECLARATION_COMPONENT_VIEW, ENVIRONMENT, FLAGS, LView, LViewFlags} from './interfaces/view';
-import {isGranularView} from './granular_view_registry';
+import {isGranularView, recordGranularViewForTraversal} from './granular_view_registry';
 import {getFirstLContainer, getNextLContainer} from './util/view_traversal_utils';
 
 export {isGranularView};
@@ -54,9 +54,16 @@ export function provideExperimentalGranularViewRefresh(): EnvironmentProviders {
  * should be granular.
  */
 export function shouldCreateGranularView(declarationLView: LView): boolean {
+  if (declarationLView[ENVIRONMENT].granularViewRefresh !== true) {
+    return false;
+  }
+  const componentView = declarationLView[DECLARATION_COMPONENT_VIEW];
+  // Only when declared directly in an `OnPush` component view or in another granular view. A
+  // `CheckAlways` view in between (e.g. an `*ngFor` row or an `ngTemplateOutlet` template) has a
+  // context that is not tracked here, so blocks inside it must stay `CheckAlways` to see changes.
   return (
-    declarationLView[ENVIRONMENT].granularViewRefresh === true &&
-    !(declarationLView[DECLARATION_COMPONENT_VIEW][FLAGS] & LViewFlags.CheckAlways)
+    !(componentView[FLAGS] & LViewFlags.CheckAlways) &&
+    (declarationLView === componentView || isGranularView(declarationLView))
   );
 }
 
@@ -72,6 +79,17 @@ export function shouldCreateGranularView(declarationLView: LView): boolean {
  */
 export function markGranularViewForContextRefresh(lView: LView): void {
   lView[FLAGS] |= LViewFlags.RefreshView;
+  // Also record it, so that a targeted traversal finds it if it is not refreshed in this pass
+  // (`markViewForRefresh` returns early once the flag is set and would not record it later).
+  recordGranularViewForTraversal(lView);
+  markGranularChildViewsForContextRefresh(lView);
+}
+
+/**
+ * Marks the granular views nested in `lView` for refresh, for example when a `@let` value that they
+ * may read changed. See `markGranularViewForContextRefresh`.
+ */
+export function markGranularChildViewsForContextRefresh(lView: LView): void {
   for (
     let lContainer = getFirstLContainer(lView);
     lContainer !== null;

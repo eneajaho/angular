@@ -9,7 +9,8 @@
 import {RuntimeError, RuntimeErrorCode} from '../../errors';
 import {performanceMarkFeature} from '../../util/performance';
 import {TNodeType} from '../interfaces/node';
-import {HEADER_OFFSET} from '../interfaces/view';
+import {ENVIRONMENT, HEADER_OFFSET} from '../interfaces/view';
+import {markGranularChildViewsForContextRefresh} from '../granular_views';
 import {getContextLView, getLView, getSelectedIndex, getTView, setCurrentTNode} from '../state';
 import {getOrCreateTNode} from '../tnode_manipulation';
 import {load, store} from '../util/view_utils';
@@ -45,6 +46,11 @@ export function ɵɵstoreLet<T>(value: T): T {
   const tView = getTView();
   const lView = getLView();
   const index = getSelectedIndex();
+  // EXPERIMENTAL: granular views read `@let` values through `ɵɵreadContextLet`, which does not
+  // track the signals the value was computed from, so they need a refresh when the value changes.
+  if (lView[ENVIRONMENT].granularViewRefresh && !Object.is(lView[index], value)) {
+    markGranularChildViewsForContextRefresh(lView);
+  }
   store(tView, lView, index, value);
   return value;
 }
