@@ -37,6 +37,11 @@ import {getLView, getSelectedIndex, getTView, nextBindingIndex} from '../state';
 import {NO_CHANGE} from '../tokens';
 import {getConstant, getTNode} from '../util/view_utils';
 import {createAndRenderEmbeddedLView, shouldAddViewToDom} from '../view_manipulation';
+import {
+  isGranularView,
+  markGranularViewForContextRefresh,
+  shouldCreateGranularView,
+} from '../granular_views';
 
 import {removeDehydratedViews} from '../../hydration/cleanup';
 import {clearViewDetachAnimations, initViewDetachAnimations} from '../node_animations';
@@ -216,6 +221,7 @@ export function ɵɵconditional<T>(matchingTemplateIndex: number, contextValue?:
         );
         const embeddedLView = createAndRenderEmbeddedLView(hostLView, templateTNode, contextValue, {
           dehydratedView,
+          granular: shouldCreateGranularView(hostLView),
         });
 
         addLViewToLContainer(
@@ -233,12 +239,21 @@ export function ɵɵconditional<T>(matchingTemplateIndex: number, contextValue?:
     // changed - re-bind in context.
     const lView = getLViewFromLContainer<T | undefined>(prevContainer, viewInContainerIdx);
     if (lView !== undefined) {
+      if (isGranularView(lView) && !Object.is(lView[CONTEXT], contextValue)) {
+        markGranularViewForContextRefresh(lView);
+      }
       lView[CONTEXT] = contextValue;
     }
   }
 }
 
 export class RepeaterContext<T> {
+  /**
+   * Whether the row template ever read `$count` (directly or through `$first`, `$last`, etc.).
+   * Granular rows that read it must be refreshed when the collection size changes.
+   */
+  readsCount = false;
+
   constructor(
     private lContainer: LContainer,
     public $implicit: T,
@@ -246,6 +261,7 @@ export class RepeaterContext<T> {
   ) {}
 
   get $count(): number {
+    this.readsCount = true;
     return this.lContainer.length - CONTAINER_HEADER_OFFSET;
   }
 }
@@ -420,12 +436,20 @@ class LiveCollectionLContainerImpl extends LiveCollection<
    the middle of LContainer. Adds and removals at the end don't require index updates.
  */
   private needsIndexUpdate = false;
+
+  /** EXPERIMENTAL: whether rows are granular views. See `GRANULAR_VIEW_REFRESH`. */
+  readonly granular: boolean;
+
+  /** Collection size after the previous reconciliation (used to refresh rows reading `$count`). */
+  private previousLength = 0;
+
   constructor(
     private lContainer: LContainer,
     private hostLView: LView,
     private templateTNode: TNode,
   ) {
     super();
+    this.granular = shouldCreateGranularView(hostLView);
   }
 
   override get length(): number {
@@ -459,7 +483,7 @@ class LiveCollectionLContainerImpl extends LiveCollection<
       this.hostLView,
       this.templateTNode,
       new RepeaterContext(this.lContainer, value, index),
-      {dehydratedView},
+      {dehydratedView, granular: this.granular},
     );
     ngDevMode && this.operationsCounter?.recordCreate();
 
@@ -470,7 +494,12 @@ class LiveCollectionLContainerImpl extends LiveCollection<
     ngDevMode && this.operationsCounter?.recordDestroy();
   }
   override updateValue(index: number, value: unknown): void {
-    this.getLView(index)[CONTEXT].$implicit = value;
+    const lView = this.getLView(index);
+    const context = lView[CONTEXT];
+    if (this.granular && !Object.is(context.$implicit, value)) {
+      markGranularViewForContextRefresh(lView);
+    }
+    context.$implicit = value;
   }
 
   reset(): void {
@@ -481,9 +510,31 @@ class LiveCollectionLContainerImpl extends LiveCollection<
   updateIndexes(): void {
     if (this.needsIndexUpdate) {
       for (let i = 0; i < this.length; i++) {
-        this.getLView(i)[CONTEXT].$index = i;
+        const lView = this.getLView(i);
+        const context = lView[CONTEXT];
+        if (this.granular && context.$index !== i) {
+          markGranularViewForContextRefresh(lView);
+        }
+        context.$index = i;
       }
     }
+  }
+
+  /**
+   * Granular rows are not refreshed with their parent, so rows that read `$count` need an
+   * explicit refresh when the collection size changes.
+   */
+  refreshRowsReadingCount(): void {
+    const length = this.length;
+    if (this.granular && length !== this.previousLength) {
+      for (let i = 0; i < length; i++) {
+        const lView = this.getLView(i);
+        if (lView[CONTEXT].readsCount) {
+          markGranularViewForContextRefresh(lView);
+        }
+      }
+    }
+    this.previousLength = length;
   }
 
   private getLView(index: number): LView<RepeaterContext<unknown>> {
@@ -543,6 +594,7 @@ export function ɵɵrepeater(collection: Iterable<unknown> | undefined | null): 
 
     // moves in the container might caused context's index to get out of order, re-adjust if needed
     liveCollection.updateIndexes();
+    liveCollection.refreshRowsReadingCount();
 
     // handle empty blocks
     if (metadata.hasEmptyBlock) {
@@ -562,7 +614,7 @@ export function ɵɵrepeater(collection: Iterable<unknown> | undefined | null): 
             hostLView,
             emptyTemplateTNode,
             undefined,
-            {dehydratedView},
+            {dehydratedView, granular: shouldCreateGranularView(hostLView)},
           );
           addLViewToLContainer(
             lContainerForEmpty,

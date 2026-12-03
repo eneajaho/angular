@@ -6,6 +6,7 @@
  * found in the LICENSE file at https://angular.dev/license
  */
 
+import {recordGranularViewForTraversal} from '../granular_view_registry';
 import {NotificationSource} from '../../change_detection/scheduling/zoneless_scheduling';
 import {RuntimeError, RuntimeErrorCode} from '../../errors';
 import {
@@ -263,8 +264,13 @@ export function updateAncestorTraversalFlagsOnAttach(lView: LView) {
  */
 export function markAncestorsForTraversal(lView: LView) {
   lView[ENVIRONMENT].changeDetectionScheduler?.notify(NotificationSource.MarkAncestorsForTraversal);
+  let child = lView;
   let parent = getLViewParent(lView);
   while (parent !== null) {
+    // EXPERIMENTAL: granular views are only visited in targeted mode when recorded in their
+    // container (see `granular_view_registry.ts`).
+    recordGranularViewForTraversal(child);
+
     // We stop adding markers to the ancestors once we reach one that already has the marker. This
     // is to avoid needlessly traversing all the way to the root when the marker already exists.
     if (parent[FLAGS] & LViewFlags.HasChildViewsToRefresh) {
@@ -275,6 +281,7 @@ export function markAncestorsForTraversal(lView: LView) {
     if (!viewAttachedToChangeDetector(parent)) {
       break;
     }
+    child = parent;
     parent = getLViewParent(parent);
   }
 }

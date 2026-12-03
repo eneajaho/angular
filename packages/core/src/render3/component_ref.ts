@@ -69,6 +69,7 @@ import {retrieveHydrationInfo} from '../hydration/utils';
 import {getComponentName} from '../internal/get_closest_component_name';
 import {NG_REFLECT_ATTRS_FLAG, NG_REFLECT_ATTRS_FLAG_DEFAULT} from '../ng_reflect';
 import {ChainedInjector} from './chained_injector';
+import {GRANULAR_VIEW_REFRESH} from './granular_views';
 import {createElementNode, setupStaticAttributes} from './dom_node_manipulation';
 import {BINDING, Binding, BindingInternal, DirectiveWithBindings} from './dynamic_bindings';
 import {getDocument} from './interfaces/document';
@@ -178,6 +179,7 @@ function createRootLViewEnvironment(rootLViewInjector: Injector): LViewEnvironme
     ngReflect,
     tracingService,
     locale: rootLViewInjector.get(LOCALE_ID, DEFAULT_LOCALE_ID),
+    granularViewRefresh: rootLViewInjector.get(GRANULAR_VIEW_REFRESH, false),
   };
 }
 
